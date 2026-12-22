@@ -179,6 +179,10 @@ BNR.Game = (function () {
     function startBuild() {
         mode = 'build';
         customId = null;
+        if (saveIssue) {
+            enterBuild(session, saveIssue + ' Choose Pause to retry.');
+            return;
+        }
         if (!session || session.closed()) {
             // The latest track left unfinished (My Tracks), if there is one: carry on with it.
             const wip = BNR.Tracks.list().find(r => r.finished === false);
@@ -190,7 +194,8 @@ BNR.Game = (function () {
     }
 
     function newTrack() {
-        saveWip();                               // the one in hand stays in My Tracks
+        finishConnecting();
+        if (!canLeave('New Track', newTrack)) return;
         mode = 'build';
         session = BNR.Build.create({ detail: buildDetail });
         enterBuild(session, 'A new track. Lay the first piece.');
@@ -199,6 +204,56 @@ BNR.Game = (function () {
     // --- saving a track in progress, and building on a saved one ---------------------------------
 
     let wipTimer = null;
+    let saveIssue = '';
+    function saveSession() {
+        const s = session;
+        let result;
+        try { result = BNR.Tracks.put(s.record(), s.world, s.track, s.savedId); }
+        catch (e) { result = { saved: false }; }
+        if (!result.saved) {
+            saveIssue = result.reason === 'full' ? 'Track not saved. My Tracks is full.'
+                : result.reason === 'read' ? 'Track not saved. Could not read My Tracks.'
+                : 'Track not saved. Check storage space.';
+            return false;
+        }
+        // A failed first attempt has no durable ID. Keep the session intact for retry.
+        s.savedId = result.id;
+        s.savedName = result.name;
+        saveIssue = '';
+        return true;
+    }
+    function retrySave() {
+        // Connect can be paused halfway through a planned route. Never store its
+        // intermediate geometry as the player's own unfinished track.
+        if (connecting) {
+            const message = 'Resume to finish connecting. The game will try to save again.';
+            BNR.UI.saveNotice(message);
+            BNR.Input.announce(message);
+            return;
+        }
+        const saved = saveSession();
+        BNR.UI.show('pause', { line: saved ? 'Track saved in My Tracks.' : saveIssue });
+        if (saved) BNR.UI.saveNotice('Track saved in My Tracks.');
+    }
+    function canLeave(label, proceed) {
+        if (mode === 'build' && wipTimer) saveWip();
+        if (!saveIssue || saveSession()) return true;
+        BNR.UI.confirm({
+            title: 'Track not saved', text: 'You will lose your changes. Go back to retry the save.',
+            no: 'Go Back', yes: label + ' Without Saving',
+            onNo: function () {
+                if (mode === 'build') { BNR.Stage.setPaused(true); BNR.UI.show('pause'); }
+                else BNR.UI.show('menu');
+            },
+            onYes: function () {
+                // An explicit discard must not trigger a second write on pagehide.
+                saveIssue = '';
+                session = null;
+                proceed();
+            }
+        });
+        return false;
+    }
     /** A Build track still being built is saved in My Tracks (unfinished): soon after a change, and on leaving. */
     function wipChanged() {
         if (mode !== 'build' || !session) return;
@@ -210,16 +265,18 @@ BNR.Game = (function () {
         wipTimer = null;
         const s = session;
         if (!s || s.mode !== 'build' || s.closed() || connecting || !s.pieceCount()) return;
-        try {
-            const saved = BNR.Tracks.put(s.record(), s.world, s.track, s.savedId);
-            s.savedId = saved.id; s.savedName = saved.name;
-        } catch (e) { console.warn('[BNR] could not save the track in progress', e); }
+        const previous = saveIssue;
+        saveSession();
+        if (previous !== saveIssue && BNR.UI.current() === 'build') {
+            BNR.UI.refreshBuild();
+            BNR.Input.announce(saveIssue ? saveIssue + ' Choose Pause to retry.' : 'Track saved.');
+        }
     }
 
     /** Build on a saved track: built again press by press (behind the loading card for a big one). */
     function openSaved(rec, line, edit) {
         if (session && session.savedId === rec.id && !session.closed()) { mode = 'build'; enterBuild(session, line); return; }
-        saveWip();
+        if (!canLeave('Open', function () { openSaved(rec, line, edit); })) return;
         mode = 'build';
         customId = null;
         BNR.UI.show('loading', { line: 'Getting ' + rec.name + ' ready.' });
@@ -227,7 +284,7 @@ BNR.Game = (function () {
             session = BNR.Build.resume(rec, { detail: buildDetail });
             session.savedId = rec.id; session.savedName = rec.name;
             // An edited loop is unfinished again (it can't be ridden until it is connected).
-            if (edit) { try { BNR.Tracks.put(session.record(), session.world, session.track, rec.id); } catch (e) { /* storage full */ } }
+            if (edit && !saveSession()) line = saveIssue + ' Choose Pause to retry.';
             enterBuild(session, line);
         }, 60);
     }
@@ -340,6 +397,7 @@ BNR.Game = (function () {
         const s = session;
         if (mode !== 'build' || !s || s.closed() || connecting || !building()) return;
         BNR.Scene.buildLand();
+        if (wipTimer) saveWip();
         BNR.UI.bounce('connect');
         BNR.Scene.buildGhost(null);
         connecting = s.connectSteps();
@@ -414,10 +472,8 @@ BNR.Game = (function () {
         let line = 'You did it! The loop is finished, with ' + s.sites.length + (s.sites.length === 1 ? ' station.' : ' stations.');
         if (s.mode === 'build') {
             clearTimeout(wipTimer);
-            const saved = BNR.Tracks.put(s.record(), s.world, s.track, s.savedId);
-            s.savedId = saved.id;
-            s.savedName = saved.name;
-            line += saved.saved ? ' It is saved in My Tracks as ' + saved.name + '.' : '';
+            wipTimer = null;
+            line += saveSession() ? ' It is saved in My Tracks as ' + s.savedName + '.' : ' ' + saveIssue + ' Choose Pause to retry.';
         }
         BNR.UI.callout('Loop complete!', 'good');
         BNR.UI.refreshBuild();
@@ -430,6 +486,7 @@ BNR.Game = (function () {
         const s = current();
         if (!s || !s.closed()) return;
         if (s.mode === 'quick') { quickSession = null; startRide(s.routeId); return; }
+        if (!canLeave('Ride', function () { rideSession(s, s.savedName || 'My Track', null); })) return;
         session = null;
         rideSession(s, s.savedName || 'My Track', s.savedId);
     }
@@ -470,6 +527,8 @@ BNR.Game = (function () {
         const sc = BNR.UI.current();
         if (sc !== 'play' && sc !== 'build') return;
         BNR.Stage.setPaused(true);
+        if (mode === 'build' && !connecting) BNR.Scene.buildLand();
+        if (mode === 'build' && wipTimer) saveWip();
         BNR.Voice.cancel();
         BNR.Scene.buildGhost(null);
         BNR.UI.show('pause');
@@ -483,20 +542,23 @@ BNR.Game = (function () {
         } else BNR.UI.show('play', { line: 'Riding.' });
     }
 
-    function toMenu() {
-        BNR.Voice.cancel();
-        BNR.Stage.setPaused(false);
+    function finishConnecting() {
         if (connecting && session) {
             // Leaving while Connect works: finish the loop at once (it is nearly home anyway).
             for (let r = connecting.next(); !r.done; r = connecting.next()) { /* lay the rest */ }
             connecting = null;
             if (session.closed()) {
                 BNR.Scene.buildChanged({ full: true });
-                const saved = BNR.Tracks.put(session.record(), session.world, session.track, session.savedId);
-                session.savedId = saved.id; session.savedName = saved.name;
+                saveSession();
                 finishedFor = session;
             }
         }
+    }
+
+    function toMenu() {
+        BNR.Voice.cancel();
+        BNR.Stage.setPaused(false);
+        finishConnecting();
         BNR.Scene.buildLand();
         BNR.Scene.buildGhost(null);
         if (mode === 'build') saveWip();
@@ -506,6 +568,12 @@ BNR.Game = (function () {
     }
 
     function exit() {
+        if (mode === 'build' && session) {
+            finishConnecting();
+            BNR.Scene.buildLand();
+            if (!session.closed() && !saveIssue) saveWip();
+        }
+        if (!canLeave('Exit', exit)) return;
         BNR.Voice.speak('Goodbye.');
         try {
             if (window.parent && window.parent !== window) {
@@ -678,6 +746,8 @@ BNR.Game = (function () {
         quickNext: quickNext,
         rideBuilt: rideBuilt,
         buildState: buildState,
+        saveIssue: function () { return saveIssue; },
+        retrySave: retrySave,
         nextView: nextView,
         look: look,
         horn: horn,

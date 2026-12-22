@@ -186,7 +186,7 @@ BNR.UI = (function () {
         const words = node('div', 'bnr-brand-words', head);
         node('span', 'bnr-brand-narbe', words, 'NARBE');
         node('h1', 'bnr-brand-title', words, 'Build n Ride');
-        node('p', 'bnr-sub bnr-tagline', mc, 'Lay the track. Ride the rails.');
+        el.tagline = node('p', 'bnr-sub bnr-tagline', mc, 'Lay the track. Ride the rails.');
         el.menuList = node('div', 'bnr-list bnr-menu-list', mc);
         menuItem(el.menuList, 'Ride', 'ride', 'green').dataset.menu = 'ride';
         menuItem(el.menuList, 'Quick Build', 'quick', 'help').dataset.menu = 'quick';
@@ -235,6 +235,8 @@ BNR.UI = (function () {
         el.pause = node('section', 'bnr-screen', el.root);
         const pc = card(el.pause, 'Paused');
         pc.classList.add('bnr-card-pause');
+        el.saveNotice = node('p', 'bnr-sub', pc);
+        el.saveNotice.setAttribute('role', 'status');
         el.pauseList = node('div', 'bnr-list bnr-pause-list', pc);
 
         // Settings.
@@ -282,6 +284,8 @@ BNR.UI = (function () {
         el.hud.classList.toggle('show', name === 'play' || name === 'build');
         el.hud.dataset.mode = name === 'build' ? 'build' : 'ride';
         el.root.dataset.screen = name;
+        const warning = BNR.Game.saveIssue();
+        if (name === 'menu') el.tagline.textContent = warning ? 'Track not saved. Choose Build to return.' : 'Lay the track. Ride the rails.';
         if (name === 'select') renderSelect();
         if (name === 'track') renderTrack();
         if (name === 'confirm') renderConfirm();
@@ -293,11 +297,11 @@ BNR.UI = (function () {
         fit();
         BNR.Input.refresh(true, o.restore);
         const line = o.line !== undefined ? o.line : {
-            menu: 'Build n Ride.',
+            menu: warning ? warning + ' Choose Build to return.' : 'Build n Ride.',
             select: selectLine(),
             track: trackLine(),
             confirm: ask ? ask.title + ' ' + (ask.text || '') : '',
-            pause: 'Paused.',
+            pause: warning && BNR.Game.mode() === 'build' ? 'Paused. ' + warning + ' Choose Retry Save.' : 'Paused.',
             settings: 'Settings.',
             help: 'How to play. Choose the title to hear the directions.',
             error: 'Build n Ride can’t start. ' + (el.errorText.textContent || '') + ' Choose Exit Game.'
@@ -476,7 +480,14 @@ BNR.UI = (function () {
                     confirm({
                         title: 'Delete ' + r.name + '?', text: 'It will be gone for good.', no: 'Keep It', yes: 'Delete',
                         onNo: function () { show('track'); },
-                        onYes: function () { BNR.Tracks.remove(r.id); trackId = null; selectMode = 'tracks'; show('select', { line: r.name + ' deleted. ' + selectLine() }); }
+                        onYes: function tryDelete() {
+                            if (!BNR.Tracks.remove(r.id)) {
+                                confirm({ title: 'Could not delete track', text: 'Your saved track is unchanged.', no: 'Go Back', yes: 'Try Again',
+                                    onNo: function () { show('track'); }, onYes: tryDelete });
+                                return;
+                            }
+                            trackId = null; selectMode = 'tracks'; show('select', { line: r.name + ' deleted. ' + selectLine() });
+                        }
                     });
                 }
             },
@@ -548,7 +559,7 @@ BNR.UI = (function () {
     function refreshBuild() {
         const b = BNR.Game.buildState();
         if (!b) return;
-        el.infoName.textContent = b.mode === 'quick' ? b.name : 'Build';
+        el.infoName.textContent = b.mode === 'quick' ? b.name : BNR.Game.saveIssue() ? 'Not saved' : 'Build';
         // Pieces: one a press. Build: so many of the player's limit (Connect is free).
         el.infoView.textContent = b.mode === 'quick' ? b.pieces + ' of ' + plural(b.total, 'piece') :
             b.pieces + ' of ' + plural(b.max, 'piece') + ' · ' + plural(b.stations, 'station');
@@ -571,7 +582,9 @@ BNR.UI = (function () {
 
     function buildScannables() {
         const b = BNR.Game.buildState();
-        const pause = { id: 'build:pause', el: el.pauseBtn, speak: 'Pause', action: function () { BNR.Game.pause(); } };
+        const pause = { id: 'build:pause', el: el.pauseBtn, speak: function () {
+            return b && b.mode === 'build' && BNR.Game.saveIssue() ? 'Pause. Track not saved. Retry here.' : 'Pause';
+        }, action: function () { BNR.Game.pause(); } };
         // Zoom is there whatever else is (even while Connect lays the way home).
         const zoom = { id: 'build:zoom', el: el.bZoom, quiet: true, speak: function () { return 'Zoom, ' + BNR.Settings.zoomName(); }, action: function () { BNR.Game.zoom(); } };
         if (!b) return [pause];
@@ -625,8 +638,15 @@ BNR.UI = (function () {
     // --- pause ---------------------------------------------------------------------------------
 
     let pauseItems = [];
+    function saveNotice(text) {
+        el.saveNotice.hidden = !text;
+        el.saveNotice.textContent = text || '';
+        fit();
+    }
     function renderPause() {
         const building = BNR.Game.mode() === 'build';
+        const warning = building && BNR.Game.saveIssue();
+        saveNotice(warning);
         const list = [
             { id: 'resume', label: 'Resume', icon: 'play', tone: 'green', action: function () { BNR.Game.resume(); } },
             { id: 'settings', label: 'Settings', icon: 'settings', tone: 'plum', action: function () { settingsFrom = 'pause'; show('settings'); } },
@@ -643,11 +663,12 @@ BNR.UI = (function () {
             { id: 'help', label: 'How to Play', icon: 'help', tone: 'teal', action: function () { helpFrom = 'pause'; show('help'); } }
         ];
         if (building) {
+            if (warning) list.splice(1, 0, { id: 'retry', label: 'Retry Save', icon: 'tracks', tone: 'teal', action: BNR.Game.retrySave });
             list.push({
                 id: 'new', label: 'New Track', icon: 'build', tone: 'help',
                 action: function () {
                     confirm({
-                        title: 'Start a new track?', text: 'This one is not finished, so it will not be saved.', no: 'Keep Building', yes: 'New Track', yesIcon: 'build',
+                        title: 'Start a new track?', text: warning || 'Leave this track and start another?', no: 'Keep Building', yes: 'New Track', yesIcon: 'build',
                         onNo: function () { show('pause'); }, onYes: function () { BNR.Game.newTrack(); }
                     });
                 }
@@ -678,7 +699,7 @@ BNR.UI = (function () {
                 'Hold *Enter* on a piece and it keeps laying that piece, one every two seconds, until you let go.',
                 'Go anywhere you like. Bridges, tunnels and crossings happen by themselves, and the track can cross over itself.',
                 'Stations appear by themselves when the track reaches new country.',
-                'Your track is saved in *My Tracks* as you build: leave it and come back to it any time. Edit a finished loop there to change it.',
+                'Your track saves in *My Tracks* as you build. If you see *Not saved*, choose *Pause*, then *Retry Save*. Edit a finished loop in My Tracks to change it.',
                 'You have ' + BNR.Build.MAX_PIECES + ' pieces: each press uses one. *Undo* takes back the last piece (hold Enter on it to keep going back). *Connect* finishes the loop for you, back to the start station, and is free.',
                 '*Zoom* stands the camera Close, Far or Very Far, to see more of the land.',
                 'When the loop is finished it is saved in *My Tracks*. Then choose *Ride*!',
@@ -888,6 +909,7 @@ BNR.UI = (function () {
         scanContext: scanContext,
         refreshPlay: refreshPlay,
         refreshBuild: refreshBuild,
+        saveNotice: saveNotice,
         confirm: confirm,
         openSelect: openSelect,
         callout: callout,

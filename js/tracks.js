@@ -20,22 +20,22 @@ BNR.Tracks = (function () {
     const KEY = 'bnr-tracks-v1';
     const MAX = 27;                 // three pages of nine
 
-    function readAll() {
+    function readAll(forWrite) {
         try {
-            const v = JSON.parse(localStorage.getItem(KEY) || '[]');
-            return Array.isArray(v) ? v.filter(r => r && r.id && r.types && r.lifts) : [];
-        } catch (e) { return []; }
+            const raw = localStorage.getItem(KEY);
+            const v = raw === null ? [] : JSON.parse(raw);
+            if (Array.isArray(v)) {
+                const valid = v.filter(r => r && r.id && r.types && r.lifts);
+                if (!forWrite || valid.length === v.length) return valid;
+            }
+        } catch (e) { /* A read error must never become permission to replace the library. */ }
+        return forWrite ? null : [];
     }
 
-    /** Store the list; if the browser's storage is full, drop the oldest pictures, then the oldest tracks. */
+    // One atomic write. A failed save must leave every previous track and picture intact.
     function writeAll(list) {
-        for (let tries = 0; tries < list.length + 2; tries++) {
-            try { localStorage.setItem(KEY, JSON.stringify(list)); return true; } catch (e) {
-                const withPic = list.slice().reverse().find(r => r.picture);
-                if (withPic) withPic.picture = null; else if (list.length > 1) list.pop(); else return false;
-            }
-        }
-        return false;
+        try { localStorage.setItem(KEY, JSON.stringify(list)); return true; }
+        catch (e) { return false; }
     }
 
     /** "Meadow Loop", or "Meadow Loop 2" if there is one already: named for where most of its stations are. */
@@ -131,8 +131,10 @@ BNR.Tracks = (function () {
     }
 
     function put(rec, world, track, id) {
-        const list = readAll();
+        const list = readAll(true);
+        if (!list) return { saved: false, reason: 'read' };
         const at = id ? list.findIndex(r => r.id === id) : -1;
+        if (at < 0 && list.length >= MAX) return { saved: false, reason: 'full' };
         const out = Object.assign({}, rec);
         if (at >= 0) { out.id = id; out.created = list[at].created; out.name = list[at].name; }
         else {
@@ -143,7 +145,7 @@ BNR.Tracks = (function () {
         out.minutes = minutes(out);
         try { out.picture = world && track ? mapPicture(world, track, rec.sites.map(s => Object.assign({}, s, { at: 0.5 })), 360, 240) : null; } catch (e) { out.picture = null; }
         if (at >= 0) list[at] = out;
-        else { list.unshift(out); while (list.length > MAX) list.pop(); }
+        else list.unshift(out);
         out.saved = writeAll(list);
         return out;
     }
@@ -156,7 +158,10 @@ BNR.Tracks = (function () {
         save: function (rec, world, track) { return put(rec, world, track, null); },
         /** Save a track over `id` when it is there (its name and place kept), else as a new one. */
         put: put,
-        remove: function (id) { const list = readAll().filter(r => r.id !== id); return writeAll(list); },
+        remove: function (id) {
+            const list = readAll(true);
+            return !!list && writeAll(list.filter(r => r.id !== id));
+        },
         mapPicture: mapPicture,
         minutes: minutes
     };
