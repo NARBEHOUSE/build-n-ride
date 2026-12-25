@@ -691,23 +691,24 @@ BNR.UI = (function () {
 
     /** Printed AND read aloud from these same lines, so the two never drift. */
     function helpLines() {
+        const { repeat, select } = window.NarbeSwitchInput.hints();
         const mode = BNR.Game.mode();
         let lines;
         if (mode === 'build') {
             lines = [
                 'Lay the track one piece at a time: *Straight*, *Long Straight* (three times as long), *Turn Left* and *Turn Right*. When a button is lit, a see-through piece shows where it will go.',
-                'Hold *Enter* on a piece and it keeps laying that piece, one every two seconds, until you let go.',
+                ...(repeat ? ['Hold *' + select + '* on a piece to lay one every two seconds until you let go.'] : []),
                 'Go anywhere you like. Bridges, tunnels and crossings happen by themselves, and the track can cross over itself.',
                 'Stations appear by themselves when the track reaches new country.',
                 'Your track saves in *My Tracks* as you build. If you see *Not saved*, choose *Pause*, then *Retry Save*. Edit a finished loop in My Tracks to change it.',
-                'You have ' + BNR.Build.MAX_PIECES + ' pieces: each press uses one. *Undo* takes back the last piece (hold Enter on it to keep going back). *Connect* finishes the loop for you, back to the start station, and is free.',
+                'You have ' + BNR.Build.MAX_PIECES + ' pieces: each press uses one. *Undo* takes back the last piece.' + (repeat ? ' Hold *' + select + '* on Undo to keep going back.' : '') + ' *Connect* finishes the loop for you, back to the start station, and is free.',
                 '*Zoom* stands the camera Close, Far or Very Far, to see more of the land.',
                 'When the loop is finished it is saved in *My Tracks*. Then choose *Ride*!',
                 '*Pause* is always in the scan, at the top right.'
             ];
         } else if (mode === 'quick') {
             lines = [
-                'Each press of *Build* lays the next piece of the design. Hold *Enter* on Build and it keeps building by itself.',
+                'Each press of *Build* lays the next piece of the design.' + (repeat ? ' Hold *' + select + '* on Build to keep building.' : ''),
                 '*Zoom* stands the camera Close, Far or Very Far, to see more of the land.',
                 'When the loop is finished, choose *Ride* to ride it.',
                 '*Pause* is always in the scan, at the top right.'
@@ -722,8 +723,7 @@ BNR.UI = (function () {
                 '*Pause* is always in the scan, at the top right.'
             ];
         }
-        lines.push(autoOn() ? 'The highlight moves by itself. *Enter* chooses.'
-            : '*Tap Space* to move the highlight and *hold Space* to go back. *Enter* chooses.');
+        lines.push(window.NarbeSwitchInput.menuHint());
         lines.push('There is no score, no timer and no way to lose.');
         return lines;
     }
@@ -816,7 +816,7 @@ BNR.UI = (function () {
                 action: () => s.cycle('highlightColorIndex', s.HIGHLIGHT_COLORS.length), after: () => 'Highlight color, ' + s.highlightColorName() + '.' },
             { id: 'auto', label: 'Auto Scan', value: () => autoOn() ? 'On — One Switch' : 'Off — Two Switches',
                 action: () => { try { sm().toggleAutoScan(); } catch (e) { /* none */ } },
-                after: () => autoOn() ? 'Auto scan on. One switch. The highlight moves by itself and Enter chooses.' : 'Auto scan off. Two switches. Space moves the highlight and Enter chooses.' },
+                after: () => window.NarbeSwitchInput.autoHint() },
             { id: 'speed', label: 'Scan Speed', value: speedLabel, action: () => { try { sm().cycleScanSpeed(); } catch (e) { /* none */ } },
                 after: () => 'Scan speed, ' + speedLabel() + '.' },
             { id: 'sound', label: 'Sound Effects', value: () => onOff(s.get('sound')), action: () => { s.toggle('sound'); BNR.Sound.sample(); },

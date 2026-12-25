@@ -296,14 +296,16 @@ BNR.Game = (function () {
     /** My Tracks: Edit a finished loop, opened where Connect took over. */
     function editTrack(id) {
         const rec = BNR.Tracks.get(id);
-        if (rec) openSaved(rec, 'Editing ' + rec.name + '. Undo takes pieces back: hold Enter on Undo to keep going back. Then build on, and Connect when it is ready.', true);
+        const { repeat, select } = window.NarbeSwitchInput.hints();
+        if (rec) openSaved(rec, 'Editing ' + rec.name + '. Undo takes back the last piece.' + (repeat ? ' Hold ' + select + ' on Undo to keep going back.' : '') + ' Then build on, and Connect when it is ready.', true);
     }
 
     function startQuick(id) {
         mode = 'quick';
         customId = null;
         if (!quickSession || quickSession.routeId !== id || quickSession.closed()) quickSession = BNR.Build.quick(id);
-        enterBuild(quickSession, 'Quick Build, ' + quickSession.route.name + ', ' + quickSession.presses + ' pieces. Choose Build to lay the next piece. Hold Enter to keep building.');
+        const { repeat, select } = window.NarbeSwitchInput.hints();
+        enterBuild(quickSession, 'Quick Build, ' + quickSession.route.name + ', ' + quickSession.presses + ' pieces. Choose Build to lay the next piece.' + (repeat ? ' Hold ' + select + ' to keep building.' : ''));
     }
 
     function withLifts(p) {

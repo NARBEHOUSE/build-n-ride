@@ -5,6 +5,14 @@ low-poly worlds, or build your own loop a piece at a time. No score, no timer an
 lose. Three.js r155, vendored in `vendor/` because the hub runs offline. Listed in
 `games.json` on the PC hub and the web hub since 2026-11-17 (the build plan is `docs/PLAN.md`).
 
+## Hub switch controls
+
+Use **Scan** (Space by default) to move the highlight and **Select** (Enter) to choose. With **Auto Scan**, the highlight moves for you. In [Hub Settings](https://narbehouse.github.io/bennyshub/), you can change the buttons and choose whether a tap acts on press or on release. With **On Press** or hold shortcuts off, each tap acts once. To turn off Auto Scan in a game, select the same setting again to confirm.
+
+Repeated building and undo by holding Select require repeating hold shortcuts in the Hub. You can always select each action once.
+
+The Space, Enter and hold instructions below describe the default buttons with **On Release** and hold shortcuts enabled. Use your assigned Scan and Select buttons in their place.
+
 ## Status
 
 All six v1 steps are built: the engine, Ride, day and night with seasons and weather, Build,
